@@ -1,27 +1,74 @@
 import { useEffect, useState } from "react";
 import ThemeToggle from "./ThemeToggle";
+import SprintsBoard from "./SprintsBoard.tsx";
+import Modal from "./Modal.tsx";
+import SprintBoard from "./SprintBoard.tsx";
+import { Link } from "react-router-dom";
 
 function SmDashboard() {
   const [sprints, setSprints] = useState([]);
-  const [view, setView] = useState("sprints");
+  const user = JSON.parse(localStorage.getItem("user") || "{}");
+  const [openSprint, setOpenSprint] = useState<any>(null);
+  const [openSprintTasks, setOpenSprintTasks] = useState<any[]>([]);
+  const [loadingTasks, setLoadingTasks] = useState(false);
+  const [newSprintOpen, setNewSprintOpen] = useState(false);
   const [sprintForm, setSprintForm] = useState({
     name: "",
     goal: "",
     endDate: "",
   });
+  const [addMemberOpen, setAddMemberOpen] = useState(false);
+  const [users, setUsers] = useState([]);
+  const [memberForm, setMemberForm] = useState({ userId: "" });
+  const [addTaskOpen, setAddTaskOpen] = useState(false);
+  const [team, setTeam] = useState([]);
   const [taskForm, setTaskForm] = useState({
     name: "",
     description: "",
     priority: "MEDIUM",
     userId: "",
   });
-  const [selectedSprint, setSelectedSprint] = useState<any>(null);
-  const [team, setTeam] = useState([]);
-  const [users, setUsers] = useState([]);
-  const user = JSON.parse(localStorage.getItem("user") || "{}");
-  const [memberForm, setMemberForm] = useState({ userId: "" });
 
-  const addToTeam = () => {
+  const fetchSprints = () =>
+    fetch(`http://localhost:8080/api/sprints/${user.id}`)
+      .then((r) => r.json())
+      .then((d) => setSprints(d.sprints || []));
+
+  useEffect(() => {
+    fetchSprints();
+  }, []);
+
+  function openBoardFor(sprint: any) {
+    setOpenSprint(sprint);
+    setLoadingTasks(true);
+    fetch(`http://localhost:8080/api/sprintTasks/${sprint.id}`)
+      .then((r) => r.json())
+      .then((d) =>
+        setOpenSprintTasks(
+          (d.tasks || []).map((t: any) => ({
+            ...t,
+            assigneeName: t.assignedTo,
+          })),
+        ),
+      )
+      .catch((err) => {
+        console.error("Failed to fetch sprint tasks:", err);
+        setOpenSprintTasks([]);
+      })
+      .finally(() => setLoadingTasks(false));
+  }
+
+  const fetchUsers = () =>
+    fetch(`http://localhost:8080/api/users`)
+      .then((r) => r.json())
+      .then((d) => setUsers(d.users || []));
+
+  function openAddMember() {
+    fetchUsers();
+    setAddMemberOpen(true);
+  }
+
+  function addToTeam() {
     fetch("http://localhost:8080/api/addToTeam", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -29,29 +76,15 @@ function SmDashboard() {
         userId: memberForm.userId,
         scrumMasterId: user.id,
       }),
-    }).then(() => setView("sprints"));
-  };
+    })
+      .then(() => {
+        setAddMemberOpen(false);
+        setMemberForm({ userId: "" });
+      })
+      .catch((err) => console.error("Add to team failed:", err));
+  }
 
-  const fetchSprints = () =>
-    fetch(`http://localhost:8080/api/sprints/${user.id}`)
-      .then((r) => r.json())
-      .then((d) => setSprints(d.sprints || []));
-
-  const fetchTeam = () =>
-    fetch(`http://localhost:8080/api/team/${user.id}`)
-      .then((r) => r.json())
-      .then((d) => setTeam(d.team || []));
-
-  const fetchUsers = () =>
-    fetch(`http://localhost:8080/api/users`)
-      .then((r) => r.json())
-      .then((d) => setUsers(d.users || []));
-
-  useEffect(() => {
-    fetchSprints();
-  }, []);
-
-  const createSprint = () => {
+  function createSprint() {
     fetch("http://localhost:8080/api/createSprint", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -60,36 +93,69 @@ function SmDashboard() {
         scrumMaster_Id: user.id,
         endDate: `${sprintForm.endDate}T00:00:00`,
       }),
-    }).then(() => {
-      fetchSprints();
-      setView("sprints");
-    });
-  };
+    })
+      .then(() => {
+        fetchSprints();
+        setNewSprintOpen(false);
+        setSprintForm({ name: "", goal: "", endDate: "" });
+      })
+      .catch((err) => console.error("Create sprint failed:", err));
+  }
 
-  const addTask = () => {
+  const fetchTeam = () =>
+    fetch(`http://localhost:8080/api/team/${user.id}`)
+      .then((r) => r.json())
+      .then((d) => setTeam(d.team || []));
+
+  function openAddTask() {
+    fetchTeam();
+    setAddTaskOpen(true);
+  }
+
+  function addTask() {
+    if (taskForm.userId === "") {
+      alert("Please select a user");
+      return;
+    }
     fetch("http://localhost:8080/api/addTask", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         ...taskForm,
-        sprintId: selectedSprint.id,
+        sprintId: openSprint.id,
         scrumMasterId: user.id,
       }),
-    }).then(() => {
-      fetchSprints();
-      setView("sprints");
-    });
-  };
+    })
+      .then(() => {
+        openBoardFor(openSprint); // refetches this sprint's tasks
+        setAddTaskOpen(false);
+        setTaskForm({
+          name: "",
+          description: "",
+          priority: "MEDIUM",
+          userId: "",
+        });
+      })
+      .catch((err) => console.error("Add task failed:", err));
+  }
 
-  const startSprint = (sprintId: string) =>
-    fetch(`http://localhost:8080/api/startSprint/${sprintId}`, {
-      method: "PUT",
-    }).then(() => fetchSprints());
-
-  const completeSprint = (sprintId: string) =>
-    fetch(`http://localhost:8080/api/completeSprint/${sprintId}`, {
-      method: "PUT",
-    }).then(() => fetchSprints());
+  function deleteSprint(id: string) {
+    fetch(`http://localhost:8080/api/deleteSprint/${id}`, {
+      method: "DELETE",
+    })
+      .then(async (res) => {
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          throw new Error(
+            data.error || `Delete failed with status ${res.status}`,
+          );
+        }
+        setOpenSprint(null);
+        setOpenSprintTasks([]);
+        fetchSprints();
+      })
+      .catch((err) => console.error("Delete sprint failed:", err));
+  }
 
   return (
     <div className="relative flex flex-col min-h-screen w-screen p-6 overflow-hidden bg-(--color-bg-main) text-(--color-text-main)">
@@ -98,7 +164,10 @@ function SmDashboard() {
 
       {/* Header */}
       <div className="relative z-10 flex items-center justify-between w-full max-w-5xl mx-auto mb-6">
-        <div className="flex items-center gap-3">
+        <Link
+          to="/"
+          className="flex items-center gap-3 hover:opacity-80 transition"
+        >
           <div className="w-8 h-8 rounded-lg bg-(--color-primary-light) border border-(--color-border-accent) flex items-center justify-center">
             <span className="text-sm text-(--color-primary)">⬡</span>
           </div>
@@ -110,120 +179,101 @@ function SmDashboard() {
               {user.name}
             </p>
           </div>
-        </div>
+        </Link>
         <ThemeToggle />
       </div>
 
-      {/* Sprints view */}
-      {view === "sprints" && (
-        <div className="relative z-10 max-w-5xl mx-auto w-full flex flex-col gap-4">
-          <div className="flex gap-2">
-            <button
-              onClick={() => {
-                fetchUsers();
-                setView("addToTeam");
-              }}
-              className="font-mono px-4 py-2 text-[12px] font-semibold bg-(--color-bg-card) text-(--color-text-muted) border border-(--color-border) rounded-lg transition active:scale-[0.985] hover:opacity-90"
-            >
-              + add member
-            </button>
-            <button
-              onClick={() => setView("createSprint")}
-              className="font-mono px-4 py-2 text-[12px] font-semibold bg-(--color-primary) text-(--color-button-text) rounded-lg transition active:scale-[0.985] hover:opacity-90"
-            >
-              + new sprint
-            </button>
+      {/* Toolbar */}
+      <div className="relative z-10 flex gap-2 w-full max-w-5xl mx-auto mb-4">
+        <button
+          onClick={openAddMember}
+          className="font-mono px-4 py-2 text-[12px] font-semibold bg-(--color-bg-card) text-(--color-text-muted) border border-(--color-border) rounded-lg transition active:scale-[0.985] hover:opacity-90"
+        >
+          + add member
+        </button>
+        <button
+          onClick={() => setNewSprintOpen(true)}
+          className="font-mono px-4 py-2 text-[12px] font-semibold bg-(--color-primary) text-(--color-button-text) rounded-lg transition active:scale-[0.985] hover:opacity-90"
+        >
+          + new sprint
+        </button>
+      </div>
+
+      {/* Main view — sprints board */}
+      <div className="relative z-10 max-w-5xl mx-auto w-full">
+        {sprints.length === 0 ? (
+          <div className="bg-(--color-bg-card) border border-(--color-border) rounded-2xl p-8 text-center font-mono text-[13px] text-(--color-text-muted)">
+            no sprints yet
           </div>
-
-          {sprints.length === 0 && (
-            <div className="bg-(--color-bg-card) border border-(--color-border) rounded-2xl p-8 text-center font-mono text-[13px] text-(--color-text-muted)">
-              no sprints yet
-            </div>
-          )}
-
-          {sprints.map((sprint: any) => (
-            <div
-              key={sprint.id}
-              className="bg-(--color-bg-card) border border-(--color-border-strong) rounded-2xl p-6 flex flex-col gap-3"
-            >
-              <div className="flex items-start justify-between">
-                <div>
-                  <p className="font-semibold text-[15px] m-0">{sprint.name}</p>
-                  <p className="font-mono text-[11px] text-(--color-text-muted) m-0 mt-1">
-                    {sprint.goal}
-                  </p>
-                </div>
-                <span className="font-mono text-[11px] px-2 py-1 rounded-md border border-(--color-border) text-(--color-text-muted)">
-                  {sprint.status}
-                </span>
-              </div>
-
-              <div className="flex gap-6 font-mono text-[11px] text-(--color-text-muted)">
-                <span>
-                  start:{" "}
-                  <span className="text-(--color-text-main)">
-                    {sprint.startDate ?? "—"}
-                  </span>
-                </span>
-                <span>
-                  end:{" "}
-                  <span className="text-(--color-text-main)">
-                    {sprint.endDate}
-                  </span>
-                </span>
-              </div>
-
-              {sprint.status === "PLANNING" && (
-                <button
-                  onClick={() => startSprint(sprint.id)}
-                  className="font-mono w-full py-2 text-[12px] font-semibold bg-(--color-primary-light) text-(--color-primary) border border-(--color-border-accent) rounded-lg transition hover:bg-(--color-primary-glow) active:scale-[0.98]"
-                >
-                  start sprint →
-                </button>
-              )}
-
-              {sprint.status === "ACTIVE" && (
-                <div className="flex gap-2">
-                  <button
-                    onClick={() => {
-                      setSelectedSprint(sprint);
-                      fetchTeam();
-                      setView("addTask");
-                    }}
-                    className="font-mono flex-1 py-2 text-[12px] font-semibold bg-(--color-bg-muted) text-(--color-text-main) border border-(--color-border) rounded-lg transition hover:border-(--color-border-accent) active:scale-[0.98]"
-                  >
-                    + task
-                  </button>
-                  <button
-                    onClick={() => completeSprint(sprint.id)}
-                    className="font-mono flex-1 py-2 text-[12px] font-semibold bg-(--color-success-bg) text-(--color-success) border border-(--color-border) rounded-lg transition hover:opacity-90 active:scale-[0.98]"
-                  >
-                    complete ✓
-                  </button>
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* Create sprint view */}
-      {view === "createSprint" && (
-        <div className="relative z-10 max-w-sm mx-auto w-full bg-(--color-bg-card) border border-(--color-border-strong) rounded-2xl p-7 flex flex-col gap-4">
-          <div className="flex items-center justify-between">
-            <p className="font-mono text-[10px] text-(--color-text-muted) uppercase tracking-widest m-0">
-              New Sprint
+        ) : (
+          <SprintsBoard
+            key={sprints.length}
+            initialSprints={sprints}
+            onOpenBoard={(sprint) => openBoardFor(sprint)}
+            onStatusChange={(sprintId, newStatus) => {
+              fetch(`http://localhost:8080/api/sprints/${sprintId}/status`, {
+                method: "PUT",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ status: newStatus }),
+              }).catch((err) =>
+                console.error("Sprint status update failed:", err),
+              );
+            }}
+          />
+        )}
+      </div>
+      <Modal
+        open={!!openSprint}
+        onClose={() => {
+          setOpenSprint(null);
+          setOpenSprintTasks([]);
+        }}
+        title={openSprint ? `${openSprint.name} — board` : ""}
+        maxWidth="max-w-5xl"
+      >
+        {openSprint &&
+          (loadingTasks ? (
+            <p className="font-mono text-[12px] text-(--color-text-muted) text-center py-8">
+              loading tasks…
             </p>
-            <button
-              onClick={() => setView("sprints")}
-              className="font-mono text-[11px] text-(--color-text-muted) hover:text-(--color-text-main) transition"
-            >
-              ← back
-            </button>
-          </div>
-
-          <div className="h-px bg-(--color-border) -mx-7" />
-
+          ) : (
+            <>
+              <div className="flex justify-end gap-2">
+                <button
+                  onClick={() => deleteSprint(openSprint.id)}
+                  className="font-mono px-4 py-2 text-[12px] font-semibold bg-(--color-error-bg) text-(--color-error) border border-(--color-error-border) rounded-lg transition hover:opacity-90 active:scale-[0.98]"
+                >
+                  delete sprint
+                </button>
+                <button
+                  onClick={openAddTask}
+                  className="font-mono px-4 py-2 text-[12px] font-semibold bg-(--color-bg-muted) text-(--color-text-main) border border-(--color-border) rounded-lg transition hover:border-(--color-border-accent) active:scale-[0.98]"
+                >
+                  + task
+                </button>
+              </div>
+              <SprintBoard
+                sprintId={openSprint.id}
+                initialTasks={openSprintTasks}
+                onStatusChange={(taskId, newStatus) => {
+                  fetch(`http://localhost:8080/api/updateStatus/${taskId}`, {
+                    method: "PUT",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ status: newStatus }),
+                  }).catch((err) =>
+                    console.error("Task status update failed:", err),
+                  );
+                }}
+              />
+            </>
+          ))}
+      </Modal>
+      <Modal
+        open={newSprintOpen}
+        onClose={() => setNewSprintOpen(false)}
+        title="New Sprint"
+      >
+        <div className="flex flex-col gap-4">
           {[
             { placeholder: "sprint name", key: "name", icon: "◎" },
             { placeholder: "sprint goal", key: "goal", icon: "◈" },
@@ -235,6 +285,7 @@ function SmDashboard() {
               <input
                 type="text"
                 placeholder={placeholder}
+                value={(sprintForm as any)[key]}
                 onChange={(e) =>
                   setSprintForm((f) => ({ ...f, [key]: e.target.value }))
                 }
@@ -249,6 +300,7 @@ function SmDashboard() {
             </p>
             <input
               type="date"
+              value={sprintForm.endDate}
               onChange={(e) =>
                 setSprintForm((f) => ({ ...f, endDate: e.target.value }))
               }
@@ -263,25 +315,45 @@ function SmDashboard() {
             create sprint →
           </button>
         </div>
-      )}
-
-      {/* Add task view */}
-      {view === "addTask" && (
-        <div className="relative z-10 max-w-sm mx-auto w-full bg-(--color-bg-card) border border-(--color-border-strong) rounded-2xl p-7 flex flex-col gap-4">
-          <div className="flex items-center justify-between">
+      </Modal>
+      <Modal
+        open={addMemberOpen}
+        onClose={() => setAddMemberOpen(false)}
+        title="Add Team Member"
+      >
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-col gap-1">
             <p className="font-mono text-[10px] text-(--color-text-muted) uppercase tracking-widest m-0">
-              Add Task — {selectedSprint?.name}
+              select user
             </p>
-            <button
-              onClick={() => setView("sprints")}
-              className="font-mono text-[11px] text-(--color-text-muted) hover:text-(--color-text-main) transition"
+            <select
+              value={memberForm.userId}
+              onChange={(e) => setMemberForm({ userId: e.target.value })}
+              className="font-mono w-full px-3 py-2.5 text-[13px] bg-(--color-bg-muted) border border-(--color-border) rounded-lg text-(--color-text-main) focus:outline-none focus:ring-2 focus:ring-(--color-focus) transition"
             >
-              ← back
-            </button>
+              <option value="">select user</option>
+              {users.map((u: any) => (
+                <option key={u.id} value={u.id}>
+                  {u.name}
+                </option>
+              ))}
+            </select>
           </div>
 
-          <div className="h-px bg-(--color-border) -mx-7" />
-
+          <button
+            onClick={addToTeam}
+            className="font-mono w-full py-2.5 bg-(--color-primary) text-(--color-button-text) rounded-lg text-[13px] font-semibold tracking-wider transition active:scale-[0.985] hover:opacity-90"
+          >
+            add member →
+          </button>
+        </div>
+      </Modal>
+      <Modal
+        open={addTaskOpen}
+        onClose={() => setAddTaskOpen(false)}
+        title={`Add Task — ${openSprint?.name ?? ""}`}
+      >
+        <div className="flex flex-col gap-4">
           {[
             { placeholder: "task name", key: "name", icon: "◎" },
             { placeholder: "description", key: "description", icon: "◈" },
@@ -293,6 +365,7 @@ function SmDashboard() {
               <input
                 type="text"
                 placeholder={placeholder}
+                value={(taskForm as any)[key]}
                 onChange={(e) =>
                   setTaskForm((f) => ({ ...f, [key]: e.target.value }))
                 }
@@ -349,53 +422,7 @@ function SmDashboard() {
             add task →
           </button>
         </div>
-      )}
-
-      {/* Add to team view */}
-      {view === "addToTeam" && (
-        <div className="relative z-10 max-w-sm mx-auto w-full bg-(--color-bg-card) border border-(--color-border-strong) rounded-2xl p-7 flex flex-col gap-4">
-          <div className="flex items-center justify-between">
-            <p className="font-mono text-[10px] text-(--color-text-muted) uppercase tracking-widest m-0">
-              Add Team Member
-            </p>
-            <button
-              onClick={() => setView("sprints")}
-              className="font-mono text-[11px] text-(--color-text-muted) hover:text-(--color-text-main) transition"
-            >
-              ← back
-            </button>
-          </div>
-
-          <div className="h-px bg-(--color-border) -mx-7" />
-
-          <div className="flex flex-col gap-1">
-            <p className="font-mono text-[10px] text-(--color-text-muted) uppercase tracking-widest m-0">
-              select user
-            </p>
-            <select
-              value={memberForm.userId}
-              onChange={(e) =>
-                setMemberForm((f) => ({ ...f, userId: e.target.value }))
-              }
-              className="font-mono w-full px-3 py-2.5 text-[13px] bg-(--color-bg-muted) border border-(--color-border) rounded-lg text-(--color-text-main) focus:outline-none focus:ring-2 focus:ring-(--color-focus) transition"
-            >
-              <option value="">select user</option>
-              {users.map((u: any) => (
-                <option key={u.id} value={u.id}>
-                  {u.name}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <button
-            onClick={addToTeam}
-            className="font-mono w-full py-2.5 bg-(--color-primary) text-(--color-button-text) rounded-lg text-[13px] font-semibold tracking-wider transition active:scale-[0.985] hover:opacity-90"
-          >
-            add member →
-          </button>
-        </div>
-      )}
+      </Modal>
     </div>
   );
 }

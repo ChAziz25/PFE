@@ -1,5 +1,7 @@
 package com.PFE.backend.ai;
 
+import com.PFE.backend.models.AiMemory;
+import com.PFE.backend.services.AiMemoryService;
 import com.PFE.backend.services.CommandProducerService;
 import com.PFE.backend.services.PendingResultService;
 import io.github.ollama4j.OllamaAPI;
@@ -35,8 +37,10 @@ public class OllamaProvider implements AiProvider{
 
     private final CommandProducerService commandProducerService;
     private final PendingResultService pendingResultService;
+    private final AiMemoryService aiMemoryService;
 
-    public OllamaProvider(CommandProducerService commandProducerService, PendingResultService pendingResultService) {
+    public OllamaProvider(CommandProducerService commandProducerService, PendingResultService pendingResultService, AiMemoryService aiMemoryService) {
+        this.aiMemoryService = aiMemoryService;
         this.api = new OllamaAPI("http://localhost:11434");
         this.api.setRequestTimeoutSeconds(120);
         this.commandProducerService = commandProducerService;
@@ -44,11 +48,21 @@ public class OllamaProvider implements AiProvider{
     }
 
     @Override
-    public String ask(String question, String apiKey, String containerId) {
+    public String ask(String question, String apiKey, String containerId, String userId) {
         try {
             List<OllamaChatMessage> messages = new ArrayList<>();
             messages.add(new OllamaChatMessage(OllamaChatMessageRole.SYSTEM, systemPrompt));
+
+            for (AiMemory msg : aiMemoryService.getHistory(userId)) {
+                OllamaChatMessageRole role = msg.getRole().equals("user")
+                        ? OllamaChatMessageRole.USER
+                        : OllamaChatMessageRole.ASSISTANT;
+                messages.add(new OllamaChatMessage(role, msg.getContent()));
+            }
+
             messages.add(new OllamaChatMessage(OllamaChatMessageRole.USER, question));
+
+            aiMemoryService.save(userId, "user", question);
 
             String finalResponse = null;
             int maxIterations = 5;
@@ -91,7 +105,9 @@ public class OllamaProvider implements AiProvider{
                 }
             }
 
-            return finalResponse != null ? finalResponse : "Max iterations reached without a final answer.";
+            String result = finalResponse != null ? finalResponse : "Max iterations reached without a final answer.";
+            aiMemoryService.save(userId, "assistant", result);
+            return result;
 
         } catch (Exception e) {
             return "Error: " + e.getMessage();

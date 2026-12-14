@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import ThemeToggle from "./ThemeToggle";
 import BackButton from "./BackButton";
 import Empty from "./components/Empty";
+import LogsTab from "./Logs";
+import { Link } from "react-router-dom";
 
 export default function ProfilePage() {
   const [user] = useState(() => {
@@ -222,20 +224,31 @@ export default function ProfilePage() {
       {/* Main card */}
       <div className="relative z-10 flex flex-col gap-5 w-full max-w-lg bg-(--color-bg-card) border border-(--color-border-strong) rounded-2xl p-7 shadow-card">
         {/* Profile header */}
-        <div className="flex items-center gap-4">
-          <div className="w-12 h-12 rounded-xl bg-(--color-primary-light) border border-(--color-border-accent) flex items-center justify-center shrink-0">
-            <span className="font-mono text-lg font-semibold text-(--color-primary)">
-              {user?.name?.charAt(0).toUpperCase() || "U"}
-            </span>
+        <div className="flex items-center justify-between gap-4">
+          <div className="flex items-center gap-4">
+            <div className="w-12 h-12 rounded-xl bg-(--color-primary-light) border border-(--color-border-accent) flex items-center justify-center shrink-0">
+              <span className="font-mono text-lg font-semibold text-(--color-primary)">
+                {user?.name?.charAt(0).toUpperCase() || "U"}
+              </span>
+            </div>
+            <div>
+              <p className="text-sm font-semibold tracking-tight m-0">
+                {user?.name}
+              </p>
+              <p className="font-mono text-[11px] text-(--color-text-muted) m-0">
+                {user?.email}
+              </p>
+            </div>
           </div>
-          <div>
-            <p className="text-sm font-semibold tracking-tight m-0">
-              {user?.name}
-            </p>
-            <p className="font-mono text-[11px] text-(--color-text-muted) m-0">
-              {user?.email}
-            </p>
-          </div>
+
+          {user?.role === "SCRUM_MASTER" && (
+            <Link
+              to="/sm-dashboard"
+              className="font-mono px-3 py-2 text-[12px] font-semibold bg-(--color-bg-muted) text-(--color-text-main) border border-(--color-border) rounded-lg transition hover:border-(--color-border-accent) active:scale-[0.98]"
+            >
+              dashboard →
+            </Link>
+          )}
         </div>
 
         {/* Divider */}
@@ -244,15 +257,17 @@ export default function ProfilePage() {
         {/* Tab toggle */}
         <div className="relative flex w-full items-center rounded-[10px] bg-(--color-bg-muted) border border-(--color-border) p-1">
           <div
-            className={`absolute inset-y-1 left-1 w-[calc(33.33%-5px)] rounded-[7px] bg-(--color-bg-card) border border-(--color-border-strong) shadow-sm transition-all duration-300 ease-in-out ${
+            className={`absolute inset-y-1 left-1 w-[calc(25%-5px)] rounded-[7px] bg-(--color-bg-card) border border-(--color-border-strong) shadow-sm transition-all duration-300 ease-in-out ${
               tab === "info"
                 ? "translate-x-0"
                 : tab === "settings"
                   ? "translate-x-[calc(100%+4px)]"
-                  : "translate-x-[calc(200%+8px)]"
+                  : tab === "tools"
+                    ? "translate-x-[calc(200%+8px)]"
+                    : "translate-x-[calc(300%+12px)]"
             }`}
           />
-          {["info", "settings", "tools"].map((t) => (
+          {["info", "settings", "tools", "logs"].map((t) => (
             <button
               key={t}
               type="button"
@@ -522,6 +537,7 @@ export default function ProfilePage() {
             </div>
           </div>
         )}
+        {tab === "logs" && <LogsTab username={user?.name} />}
         {/* Divider */}
         <div className="h-px bg-(--color-border) -mx-7" />
 

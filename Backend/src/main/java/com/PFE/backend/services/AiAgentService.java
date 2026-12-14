@@ -23,11 +23,11 @@ public class AiAgentService {
         AiProvider ai = providers.get(provider);
         if (ai == null) return "Provider not found: " + provider;
 
-        if (provider.equals("ollama")) return ai.ask(question, null, containerId);
+        if (provider.equals("ollama")) return ai.ask(question, null, containerId, userId);
 
         String apiKey = secretRepository.findByUserIdAndName(userId, provider.toUpperCase()+"_API_KEY")
                 .map(Secret::getValue)
                 .orElseThrow(() -> new RuntimeException("No API key found for " + provider));
-        return ai.ask(question, apiKey, containerId);
+        return ai.ask(question, apiKey, containerId, userId);
     }
 }

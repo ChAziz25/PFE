@@ -162,13 +162,13 @@ public class UserController {
 
         if (secretId == null || secretId.isEmpty()) {
             return ResponseEntity.badRequest().body(Map.of(
-                    "error", "containerId is required"
+                    "error", "Secret is required"
             ));
         }
 
         try {
             Secret secret = secretRepository.findById(secretId)
-                    .orElseThrow(() -> new RuntimeException("Container not found in DB"));
+                    .orElseThrow(() -> new RuntimeException("Secret not found in DB"));
 
             User user = secret.getUser();
             user.getSecrets().remove(secret);
@@ -177,8 +177,8 @@ public class UserController {
             secretRepository.delete(secret);
 
             return ResponseEntity.ok(Map.of(
-                    "message", "container deleted",
-                    "containerId", secretId
+                    "message", "Secret deleted",
+                    "SecretID", secretId
             ));
         } catch (Exception e) {
             e.printStackTrace();

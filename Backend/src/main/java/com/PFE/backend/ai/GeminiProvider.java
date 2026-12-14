@@ -1,5 +1,7 @@
 package com.PFE.backend.ai;
 
+import com.PFE.backend.models.AiMemory;
+import com.PFE.backend.services.AiMemoryService;
 import com.PFE.backend.services.CommandProducerService;
 import com.PFE.backend.services.PendingResultService;
 import com.google.common.collect.ImmutableList;
@@ -19,14 +21,16 @@ import java.util.concurrent.TimeUnit;
 public class GeminiProvider implements AiProvider {
     private final CommandProducerService commandProducerService;
     private final PendingResultService pendingResultService;
+    private final AiMemoryService aiMemoryService;
 
-    public GeminiProvider(CommandProducerService commandProducerService, PendingResultService pendingResultService) {
+    public GeminiProvider(CommandProducerService commandProducerService, PendingResultService pendingResultService, AiMemoryService aiMemoryService) {
         this.commandProducerService = commandProducerService;
         this.pendingResultService = pendingResultService;
+        this.aiMemoryService = aiMemoryService;
     }
 
     @Override
-    public String ask(String question, String apiKey, String containerId) {
+    public String ask(String question, String apiKey, String containerId, String userId) {
         try {
             Client client = Client.builder().apiKey(apiKey).build();
 
@@ -61,11 +65,22 @@ public class GeminiProvider implements AiProvider {
                     .build();
 
             List<Content> contents = new ArrayList<>();
+
+            for (AiMemory msg : aiMemoryService.getHistory(userId)) {
+                contents.add(Content.builder()
+                        .role(msg.getRole())
+                        .parts(ImmutableList.of(Part.builder().text(msg.getContent()).build()))
+                        .build());
+            }
+
             contents.add(Content.builder()
                     .role("user")
                     .parts(ImmutableList.of(Part.builder().text(question).build()))
                     .build());
 
+            aiMemoryService.save(userId, "user", question);
+
+            String finalAnswer = null;
             for (int i = 0; i < 5; i++) {
                 GenerateContentResponse response = client.models.generateContent(
                         "gemini-3.1-flash-lite",
@@ -112,11 +127,15 @@ public class GeminiProvider implements AiProvider {
                                     .build()))
                             .build());
                 } else {
-                    return response.text();
+                    finalAnswer = response.text();
+                    break;
                 }
             }
 
-            return "Max iterations reached without a final answer.";
+            String result = finalAnswer != null ? finalAnswer : "Max iterations reached.";
+
+            aiMemoryService.save(userId, "model", result);
+            return result;
 
         } catch (Exception e) {
             return "Error: " + e.getMessage();

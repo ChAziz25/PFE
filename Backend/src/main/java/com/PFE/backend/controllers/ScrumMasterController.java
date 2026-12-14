@@ -65,6 +65,16 @@ public class ScrumMasterController {
         }
     }
 
+    @DeleteMapping("/deleteSprint/{sprintId}")
+    public ResponseEntity<?> deleteSprint(@PathVariable String sprintId){
+        try {
+            sprintRepository.deleteById(sprintId);
+            return ResponseEntity.ok(Map.of("message", "Sprint deleted successfully"));
+        } catch (Exception e) {
+            return ResponseEntity.status(500).body(Map.of("error", e.getMessage()));
+        }
+    }
+
     @PostMapping("/addTask")
     public ResponseEntity<?> addTask(@RequestBody Map<String, Object> body) {
         try {
@@ -94,38 +104,22 @@ public class ScrumMasterController {
         }
     }
 
-    @PutMapping("/startSprint/{sprintId}")
-    public ResponseEntity<?> startSprint(@PathVariable String sprintId) {
+    @PutMapping("/sprints/{sprintId}/status")
+    public ResponseEntity<?> updateSprintStatus(@PathVariable String sprintId, @RequestBody Map<String, String> body) {
         try {
             Sprint sprint = sprintRepository.findById(sprintId)
                     .orElseThrow(() -> new RuntimeException("Sprint not found"));
 
-            if (sprint.getStatus() != SprintStatus.PLANNING)
-                return ResponseEntity.badRequest().body(Map.of("error", "Sprint is not in PLANNING state"));
+            SprintStatus newStatus = SprintStatus.valueOf(body.get("status"));
 
-            sprint.setStatus(SprintStatus.ACTIVE);
-            sprint.setStartDate(LocalDateTime.now());
+            if (newStatus == SprintStatus.ACTIVE && sprint.getStartDate() == null) {
+                sprint.setStartDate(LocalDateTime.now());
+            }
+
+            sprint.setStatus(newStatus);
             sprintRepository.save(sprint);
 
-            return ResponseEntity.ok(Map.of("message", "Sprint started"));
-        } catch (Exception e) {
-            return ResponseEntity.status(500).body(Map.of("error", e.getMessage()));
-        }
-    }
-
-    @PutMapping("/completeSprint/{sprintId}")
-    public ResponseEntity<?> completeSprint(@PathVariable String sprintId) {
-        try {
-            Sprint sprint = sprintRepository.findById(sprintId)
-                    .orElseThrow(() -> new RuntimeException("Sprint not found"));
-
-            if (sprint.getStatus() != SprintStatus.ACTIVE)
-                return ResponseEntity.badRequest().body(Map.of("error", "Sprint is not ACTIVE"));
-
-            sprint.setStatus(SprintStatus.COMPLETED);
-            sprintRepository.save(sprint);
-
-            return ResponseEntity.ok(Map.of("message", "Sprint completed"));
+            return ResponseEntity.ok(Map.of("message", "Sprint status updated", "status", sprint.getStatus()));
         } catch (Exception e) {
             return ResponseEntity.status(500).body(Map.of("error", e.getMessage()));
         }

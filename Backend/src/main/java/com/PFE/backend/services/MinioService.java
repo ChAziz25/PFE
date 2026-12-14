@@ -1,14 +1,15 @@
 package com.PFE.backend.services;
 
-import io.minio.MinioClient;
-import io.minio.PutObjectArgs;
-import io.minio.GetObjectArgs;
-import io.minio.RemoveObjectArgs;
-import io.minio.MakeBucketArgs;
-import io.minio.BucketExistsArgs;
+import io.minio.*;
+import io.minio.messages.Item;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 
 @Service
 public class MinioService {
@@ -87,6 +88,42 @@ public class MinioService {
         } catch (Exception e) {
             System.err.println("✗ Error deleting file from MinIO: " + e.getMessage());
             throw new RuntimeException("Error deleting file from MinIO: " + e.getMessage());
+        }
+    }
+
+    public List<Map<String, String>> listLogs(String prefix) {
+        List<Map<String, String>> logs = new ArrayList<>();
+
+        Iterable<Result<Item>> results = minioClient.listObjects(
+                ListObjectsArgs.builder()
+                        .bucket(bucket)
+                        .prefix(prefix != null ? prefix : "")
+                        .recursive(true)
+                        .build()
+        );
+
+        for (Result<Item> r : results) {
+            try {
+                Item item = r.get();
+                Map<String, String> entry = new HashMap<>();
+                entry.put("key", item.objectName());
+                entry.put("lastModified", item.lastModified().toString());
+                entry.put("size", String.valueOf(item.size()));
+                logs.add(entry);
+            } catch (Exception e) {
+                System.err.println("✗ Error reading item: " + e.getMessage());
+            }
+        }
+
+        logs.sort((a, b) -> b.get("lastModified").compareTo(a.get("lastModified")));
+        return logs;
+    }
+
+    public String getLogContent(String objectName) {
+        try (InputStream stream = downloadFile(objectName)) {
+            return new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            throw new RuntimeException("Error reading log content: " + e.getMessage());
         }
     }
 }
